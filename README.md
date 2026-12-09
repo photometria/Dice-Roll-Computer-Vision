@@ -1,10 +1,10 @@
-# Dice Roll Detector
+# Computer Vision Dice Roll Detector
 
-A MATLAB program that reads a physical dice roll from a USB webcam. It was built for a group project where we made a physical board game, and it lets the game find out what was rolled without anyone typing it in.
-
-The dice detection was my part of the project. The rest of the team handled the board and the game itself.
-
-Everything here is tuned to one specific setup: our board, our camera position, and our die. It's a working project, not a general-purpose library.
+A MATLAB program that uses a webcam to detect a physical dice roll and determine the number rolled.
+ 
+This was part of a group project where we worked together to build a physical board game. My main responsibility was the **dice detection system**, which allowed the game to automatically determine the result of a physical dice roll. I also built the **dice tower** and the **calibration** setup that goes with it.
+ 
+Everything here is tuned to one specific setup: our board, and our relative camera position.
 
 ## How it works
 
