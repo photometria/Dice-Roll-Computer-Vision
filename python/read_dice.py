@@ -10,7 +10,7 @@ import numpy as np
 def read_dice(image):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     smooth = cv2.GaussianBlur(gray, (5, 5), 0)
-    _, faces = cv2.threshold(smooth, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    _, faces = cv2.threshold(smooth, 165, 255, cv2.THRESH_BINARY)
     contours, _ = cv2.findContours(faces, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     annotated = image.copy()
     values = []
