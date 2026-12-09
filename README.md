@@ -1,26 +1,12 @@
-# 🎲 Computer Vision Dice Roll Detector
+# Dice Roll Detector
 
-A MATLAB program that uses a webcam to detect a physical dice roll and determine the number rolled.
+A MATLAB program that reads a physical dice roll from a USB webcam. It was built for a group project where we made a physical board game, and it lets the game find out what was rolled without anyone typing it in.
 
-This was part of a group project where we worked together to build a physical board game. My main responsibility was the **dice detection system**, which allowed the game to automatically determine the result of a physical dice roll.
+The dice detection was my part of the project. The rest of the team handled the board and the game itself.
 
-## Overview
+Everything here is tuned to one specific setup: our board, our camera position, and our die. It's a working project, not a general-purpose library.
 
-The basic process is:
-
-1. Take a picture using a USB webcam.
-2. Crop the image to the area where the die is located.
-3. Separate the image into its RGB channels.
-4. Use color ratios and thresholds to find the dice pips.
-5. Clean up the resulting image to remove noise.
-6. Find the individual pip regions.
-7. Count the regions to determine the dice roll.
-
-There is also a separate calibration script that uses two green markers to help check the camera's position relative to the game board.
-
----
-
-## System Overview
+## How it works
 
 ```text
 ┌──────────────┐
@@ -65,207 +51,103 @@ There is also a separate calibration script that uses two green markers to help 
 └────────────────────┘
 ```
 
----
+The idea is to isolate the pips, clean up the mask, and count the blobs. The number of blobs is the roll.
 
-## How the Dice Detection Works
+### 1. Capture and crop
 
-### 1. Cropping the Image
+The script connects to the camera by name (`"USB Camera"`), shows a live preview for 3 seconds so the tray can be positioned, then grabs a single frame with `snapshot`.
 
-The webcam sees more than just the dice tray, so the program first crops the image to the area where the die is expected to be.
+The webcam sees far more than the dice tray, so the frame is cropped to the region where the die lands. These coordinates came straight from MATLAB's `imcrop` (hence the ugly first number) and are only valid for our camera placement.
 
 ```matlab
 diceRegion = [4.99999999999993 235 305 242];
 diceImage = imcrop(frame, diceRegion);
 ```
 
-This keeps the program from processing unnecessary parts of the camera image.
+### 2. Threshold on color ratios
 
-The crop coordinates were chosen based on the camera position used for the game board.
-
-### 2. RGB Channel Analysis
-
-The cropped image is split into red, green, and blue channels.
+Rather than thresholding raw pixel values, the program compares the green channel against red and blue. A pixel counts as part of a pip only if green is at most 5% of both.
 
 ```matlab
-redLayer = double(diceImage(:,:,1));
-greenLayer = double(diceImage(:,:,2));
-blueLayer = double(diceImage(:,:,3));
-```
-
-The program then compares the channels using ratios:
-
-```matlab
-greenToRed = greenLayer ./ redLayer;
+greenToRed  = greenLayer ./ redLayer;
 greenToBlue = greenLayer ./ blueLayer;
-```
 
-These ratios help separate the dark pip areas from the rest of the die.
+greenToRed(isnan(greenToRed)) = 0;
+greenToBlue(isnan(greenToBlue)) = 0;
 
-### 3. Finding the Pips
-
-A threshold is used to create a binary image:
-
-```matlab
 dotMask = greenToBlue <= 0.05 & greenToRed <= 0.05;
 ```
 
-Pixels that meet the threshold are treated as part of a potential pip.
+This is stricter than it looks. The image is 8-bit, so for dark pixels a ratio under 0.05 basically means the green channel is zero. The `isnan` lines matter too: a pure black pixel gives 0/0, which is `NaN`, and gets set to 0 so it passes the test. The net effect is that the mask keeps the near-black pixels of the pips and rejects the die body, the tray, and most glare. I don't remember exactly how I landed on 0.05, but this is the behavior it gives on our setup.
 
-The result is essentially an image containing the areas that the program thinks are dice pips.
+### 3. Clean up the mask
 
-### 4. Cleaning the Image
-
-The binary image is cleaned before counting the pips.
+The raw mask is noisy. `imfill` closes holes inside detected pips, and `bwareaopen` removes any blob smaller than 50 pixels.
 
 ```matlab
 dotMask = imfill(dotMask, 'holes');
 dotMask = bwareaopen(dotMask, 50);
 ```
 
-`imfill` fills holes in detected regions, while `bwareaopen` removes small regions that are likely to be noise.
+### 4. Count the pips
 
-### 5. Counting the Pips
-
-After the image has been cleaned, `regionprops` is used to find the individual connected regions.
+If nothing survives the cleanup, the script prints `No dice dots were detected.` Otherwise each remaining connected region is one pip, and the script prints the count and shows the final mask in a figure titled with the result.
 
 ```matlab
 dotTable = regionprops('table', dotMask, 'BoundingBox');
-rollValue = height(dotTable);
+rollValue = height(dotTable);   % e.g. "Number rolled: 5"
 ```
-
-The number of detected regions is used as the dice result.
-
-For example, if five separate pip regions are detected, the program reports:
-
-```text
-Number rolled: 5
-```
-
----
 
 ## Calibration
 
-The project also includes a calibration script that uses two green reference markers placed on the game board.
+`CalibrateScript.m` is a helper for checking the camera position. Two green markers sit on the board, and the script looks for them in a separate, larger crop of the tray (`[349 79 368 433]`).
 
-The calibration process:
+Markers are found with a single ratio test: green must be at least 1.5 times red.
 
-- Finds the green markers using RGB ratios.
-- Removes small regions that are likely to be noise.
-- Finds the bounding box of each marker.
-- Calculates the center of each marker.
-- Calculates the distance between the two marker centers.
+```matlab
+markerMask = greenRed >= 1.5;
+markerMask = bwareaopen(markerMask, 1000);
+markerMask = imfill(markerMask, 'holes');
+```
 
-The distance is calculated using the Euclidean distance formula:
+The 1000-pixel noise cutoff is much larger than the 50 used for pips, since the markers are big. The mask is displayed, and the script then counts the detected regions:
+
+- **One marker:** prints `System is calibrated.`
+- **Two markers:** finds the center of each bounding box and prints the distance between them.
+- **Anything else:** prints a warning that an unexpected number of markers was detected.
+
+The distance is the standard Euclidean formula:
 
 ```text
 d = √((x₂ - x₁)² + (y₂ - y₁)²)
 ```
 
-This was used to check the camera's position relative to the game board.
+The script only prints the distance. It doesn't compare it to a stored value, so you check it against a number you noted when the setup was working. If it changes, the camera has probably moved and the crop regions may need redoing.
 
----
+## Running it
 
-## Files
+You need MATLAB with the Image Processing Toolbox and the MATLAB Support Package for USB Webcams. Both scripts call `webcamlist` and then connect to a camera named `"USB Camera"`, so if your webcam shows up under a different name, change it in both scripts.
 
-### `CalibrateScript.m`
+Plug in the webcam and point it at the board, then run `CalibrateScript.m` and check the marker result. Once that looks right, run `FinalDiceRollScript.m`.
 
-Handles the camera calibration process.
+## If a roll is misread
 
-It is responsible for:
-
-- Connecting to the webcam
-- Capturing an image
-- Cropping the calibration area
-- Detecting the green markers
-- Removing small regions
-- Finding marker bounding boxes
-- Calculating marker centers
-- Measuring the distance between the markers
-
-### `FinalDiceRollScript.m`
-
-Handles the actual dice detection.
-
-It is responsible for:
-
-- Connecting to the webcam
-- Capturing an image
-- Cropping the dice area
-- Analyzing the RGB channels
-- Creating the binary pip mask
-- Removing noise
-- Finding connected regions
-- Counting the detected pips
-
----
-
-## Why I Used This Approach
-
-### RGB ratios
-
-I used RGB ratios instead of just checking individual color values because the relative values between the channels helped separate the pips from the surrounding area.
-
-### Region of interest
-
-The camera captures a larger area than the program needs. Cropping the image makes the detection process simpler and reduces the chance of detecting something outside the dice area.
-
-### Morphological processing
-
-The camera can produce small unwanted regions in the binary image. `imfill` and `bwareaopen` help clean these up before the program tries to count the pips.
-
-### Connected components
-
-Once the pips have been separated from the background, each pip can be treated as its own connected region. Counting those regions provides the dice result.
-
----
+- **"No dice dots were detected"** usually means the crop is off, the lighting changed enough that the pips no longer pass the threshold, or the camera name is wrong and you're not seeing the tray you think you are.
+- **Too few pips** can mean two pips merged into one blob, or a pip was small enough (under 50 pixels) to get removed as noise.
+- **Too many pips** usually means a shadow or dark spot is passing the threshold. The script does not check that the result is between 1 and 6, so a bad count will be reported as-is.
+- **Everything is suddenly wrong** after bumping the table or camera. Rerun the calibration script and compare the marker distance to your known good value.
 
 ## Limitations
 
-The current version was designed around the physical setup used for our board game, so it is not intended to work with every possible dice or camera setup.
+- Both crop regions and all thresholds are hardcoded, so a new camera position or very different lighting will break detection.
+- It takes one snapshot per run rather than watching the feed, so you run it after the die has stopped.
+- It handles a single die only, and overlapping or hidden pips will throw off the count.
 
-Some limitations are:
+## If I kept working on it
 
-- The region of interest is fixed.
-- The segmentation thresholds are fixed.
-- Changing the camera position can require changing the crop coordinates.
-- Large changes in lighting can affect detection.
-- The system works best when the dice are clearly visible.
-- Overlapping or partially hidden pips may not be detected correctly.
-- The system currently focuses on detecting a single die.
-
----
-
-## Possible Improvements
-
-Some things I would improve in a future version include:
-
-- Automatically finding the dice region
-- Automatically calibrating the camera
-- Using adaptive thresholds
-- Adding perspective correction
-- Improving detection under different lighting conditions
-- Supporting multiple dice
-- Processing the camera feed in real time
-- Using pip shape and size as additional detection criteria
-- Adding a confidence value to each detected roll
-- Supporting different dice colors and game-board setups
-
----
-
-## What I Learned
-
-This project gave me experience with:
-
-- Working with a webcam in MATLAB
-- Capturing and processing images
-- RGB color analysis
-- Image segmentation
-- Binary image processing
-- Morphological operations
-- Connected-component analysis
-- Bounding boxes
-- Distance calculations
-- Debugging a computer vision system
-- Connecting software to a physical game system
-
-It also gave me experience working as part of a team on a larger project while being responsible for one specific part of the overall system.
+- Find the dice region automatically instead of hardcoding it
+- Use adaptive thresholds so lighting matters less
+- Reject any result outside 1 to 6 and retake the image
+- Check pip size and shape, not just blob count, to reject false positives
+- Compare the calibration distance against a stored reference automatically
+- Add support for multiple dice
