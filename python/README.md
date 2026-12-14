@@ -54,7 +54,3 @@ python -m unittest discover -s python -v
 ```
 
 The tests use synthetic images to check all six values, left-to-right ordering, dim faces, invalid pip counts and empty scenes. They also verify that annotation leaves the input unchanged. These checks do not measure accuracy on real photographs.
-
-## Original MATLAB project
-
-The [webcam reader](../src/finaldicerollscript.m) processes one die in a fixed region of the game board. The [calibration script](../src/Calibrate%20Script.m) uses two green markers to check camera position. Both scripts are independent of the Python reader.
